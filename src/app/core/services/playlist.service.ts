@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { Playlist, CreatePlaylistRequest, UpdatePlaylistRequest } from '../../shared/models/playlist.model';
@@ -8,9 +8,9 @@ import { environment } from '../../../environments/environment';
   providedIn: 'root'
 })
 export class PlaylistService {
-  private apiUrl = environment.apiUrl + '/playlists';
+  private http = inject(HttpClient);
 
-  constructor(private http: HttpClient) {}
+  private readonly apiUrl = `${environment.apiUrl}/playlists`;
 
   getUserPlaylists(): Observable<Playlist[]> {
     return this.http.get<Playlist[]>(`${this.apiUrl}/my`);
@@ -32,7 +32,7 @@ export class PlaylistService {
     return this.http.put<Playlist>(`${this.apiUrl}/${id}`, updateData);
   }
 
-  deletePlaylist(id: string): Observable<any> {
+  deletePlaylist(id: string): Observable<unknown> {
     return this.http.delete(`${this.apiUrl}/${id}`);
   }
 
@@ -44,11 +44,11 @@ export class PlaylistService {
     return this.http.delete<Playlist>(`${this.apiUrl}/${playlistId}/songs/${songId}`);
   }
 
-  followPlaylist(playlistId: string): Observable<any> {
+  followPlaylist(playlistId: string): Observable<unknown> {
     return this.http.post(`${this.apiUrl}/${playlistId}/follow`, {});
   }
 
-  unfollowPlaylist(playlistId: string): Observable<any> {
+  unfollowPlaylist(playlistId: string): Observable<unknown> {
     return this.http.delete(`${this.apiUrl}/${playlistId}/follow`);
   }
 

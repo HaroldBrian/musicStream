@@ -1,35 +1,39 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { Song } from '../../models/song.model';
-import { SongService } from '../../../core/services/song.service';
+import { Component, Input, Output, EventEmitter, inject } from "@angular/core";
+
+import { Song } from "../../models/song.model";
+import { Playlist } from "../../models/playlist.model";
+import { DurationPipe } from "../../pipes/duration.pipe";
+import { AudioPlayerService } from "../../../core/services/audio-player.service";
+import { PlaylistService } from "../../../core/services/playlist.service";
+import { SongService } from "../../../core/services/song.service";
 
 @Component({
-  selector: 'app-song-card',
+  selector: "app-song-card",
   standalone: true,
-  imports: [CommonModule],
+  imports: [DurationPipe],
   template: `
     <div class="song-card" [class.playing]="isPlaying">
       <div class="song-cover-container">
         <div class="song-cover">
-          <img 
-            *ngIf="song.coverUrl; else defaultCover" 
-            [src]="song.coverUrl" 
-            [alt]="song.title"
-            class="cover-image"
-          >
-          <ng-template #defaultCover>
+          @if (song.coverUrl) {
+            <img [src]="song.coverUrl" [alt]="song.title" class="cover-image" />
+          } @else {
             <div class="default-cover">♪</div>
-          </ng-template>
-          
+          }
+
           <div class="cover-overlay">
-            <button class="play-btn" (click)="onPlay()">
-              <span *ngIf="!isPlaying">▶️</span>
-              <span *ngIf="isPlaying">⏸️</span>
+            <button class="play-btn" (click)="play.emit(song)">
+              @if (!isPlaying) {
+                <span>▶️</span>
+              }
+              @if (isPlaying) {
+                <span>⏸️</span>
+              }
             </button>
           </div>
         </div>
       </div>
-      
+
       <div class="song-info">
         <h3 class="song-title" [title]="song.title">
           {{ song.title }}
@@ -39,103 +43,110 @@ import { SongService } from '../../../core/services/song.service';
         </p>
         <p class="song-meta">
           <span class="plays-count">{{ formatPlays(song.plays) }} écoutes</span>
-          <span class="duration">{{ formatDuration(song.duration) }}</span>
+          <span class="duration">{{ song.duration | duration }}</span>
         </p>
       </div>
-      
+
       <div class="song-actions">
-        <button 
+        <button
           class="action-btn like-btn"
           [class.liked]="isLiked"
-          (click)="onLike()"
+          (click)="toggleLike()"
           [title]="isLiked ? 'Retirer des favoris' : 'Ajouter aux favoris'"
         >
           ❤️
         </button>
-        
-        <button 
+
+        <button
           class="action-btn more-btn"
           (click)="toggleOptions()"
           title="Plus d'options"
         >
           ⋯
         </button>
-        
+
         <div class="options-menu" [class.show]="showOptions">
-          <button class="option-item" (click)="onAddToPlaylist()">
+          <button class="option-item" (click)="togglePlaylists()">
             <span class="option-icon">➕</span>
             Ajouter à une playlist
           </button>
-          <button class="option-item" (click)="onAddToQueue()">
+          @if (showPlaylists) {
+            @for (playlist of playlists; track playlist._id) {
+              <button class="option-item" (click)="addToPlaylist(playlist)">
+                {{ playlist.name }}
+              </button>
+            } @empty {
+              <span class="option-item">Aucune playlist disponible</span>
+            }
+          }
+          <button class="option-item" (click)="addToQueue()">
             <span class="option-icon">📋</span>
             Ajouter à la file
-          </button>
-          <button class="option-item" (click)="onShare()">
-            <span class="option-icon">📤</span>
-            Partager
           </button>
         </div>
       </div>
     </div>
   `,
-  styleUrls: ['./song-card.component.scss']
+  styleUrls: ["./song-card.component.scss"],
 })
 export class SongCardComponent {
-  @Input() song!: Song;
+  private songService = inject(SongService);
+  private playlistService = inject(PlaylistService);
+  private audioPlayerService = inject(AudioPlayerService);
+
+  @Input({ required: true }) song!: Song;
   @Input() isPlaying = false;
   @Output() play = new EventEmitter<Song>();
-  @Output() addToPlaylist = new EventEmitter<Song>();
-  @Output() like = new EventEmitter<Song>();
+  @Output() likeChange = new EventEmitter<Song>();
 
+  playlists: Playlist[] = [];
   showOptions = false;
-
-  constructor(private songService: SongService) {}
+  showPlaylists = false;
 
   get isLiked(): boolean {
     return this.songService.isLiked(this.song._id);
   }
 
-  onPlay(): void {
-    this.play.emit(this.song);
+  toggleLike(): void {
+    this.songService.toggleLike(this.song._id).subscribe({
+      next: () => this.likeChange.emit(this.song),
+      error: (error) => console.error("Error toggling like:", error),
+    });
   }
 
-  onLike(): void {
-    this.like.emit(this.song);
+  addToQueue(): void {
+    this.audioPlayerService.addToQueue([this.song]);
+    this.toggleOptions();
   }
 
-  onAddToPlaylist(): void {
-    this.addToPlaylist.emit(this.song);
-    this.showOptions = false;
+  togglePlaylists(): void {
+    this.showPlaylists = !this.showPlaylists;
+    if (!this.showPlaylists) return;
+
+    this.playlistService.getUserPlaylists().subscribe({
+      next: (playlists) => (this.playlists = playlists),
+      error: (error) => console.error("Error loading playlists:", error),
+    });
   }
 
-  onAddToQueue(): void {
-    // TODO: Implémenter l'ajout à la file d'attente
-    console.log('Add to queue:', this.song);
-    this.showOptions = false;
-  }
-
-  onShare(): void {
-    // TODO: Implémenter le partage
-    console.log('Share song:', this.song);
-    this.showOptions = false;
+  addToPlaylist(playlist: Playlist): void {
+    this.playlistService.addSongToPlaylist(playlist._id, this.song._id).subscribe({
+      next: () => this.toggleOptions(),
+      error: (error) => console.error("Error adding to playlist:", error),
+    });
   }
 
   toggleOptions(): void {
     this.showOptions = !this.showOptions;
+    this.showPlaylists = false;
   }
 
   formatPlays(plays: number): string {
     if (plays >= 1000000) {
-      return (plays / 1000000).toFixed(1) + 'M';
+      return (plays / 1000000).toFixed(1) + "M";
     } else if (plays >= 1000) {
-      return (plays / 1000).toFixed(1) + 'K';
+      return (plays / 1000).toFixed(1) + "K";
     }
     return plays.toString();
-  }
-
-  formatDuration(seconds: number): string {
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = Math.floor(seconds % 60);
-    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
   }
 }

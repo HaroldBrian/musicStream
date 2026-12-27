@@ -1,7 +1,8 @@
-import { Injectable } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
+import { ListeningHistoryService } from './listening-history.service';
 import { Song } from '../../shared/models/song.model';
-import { Howl } from 'howler';
+import { Howl, HowlOptions } from 'howler';
 
 export interface PlayerState {
   currentSong: Song | null;
@@ -15,26 +16,36 @@ export interface PlayerState {
   shuffle: boolean;
 }
 
+export const INITIAL_PLAYER_STATE: PlayerState = {
+  currentSong: null,
+  isPlaying: false,
+  currentTime: 0,
+  duration: 0,
+  volume: 1,
+  queue: [],
+  currentIndex: -1,
+  repeatMode: 'off',
+  shuffle: false
+};
+
+const STORAGE_KEY = 'playerState';
+
+/** Crée le lecteur audio. Remplaçable dans les tests, où aucun son n'est joué. */
+export const HOWL_FACTORY = new InjectionToken<(options: HowlOptions) => Howl>('HOWL_FACTORY', {
+  providedIn: 'root',
+  factory: () => options => new Howl(options)
+});
+
 @Injectable({
   providedIn: 'root'
 })
 export class AudioPlayerService {
   private howl: Howl | null = null;
-  private progressInterval: any;
+  private progressInterval?: ReturnType<typeof setInterval>;
+  private createHowl = inject(HOWL_FACTORY);
+  private history = inject(ListeningHistoryService);
 
-  private initialState: PlayerState = {
-    currentSong: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 0,
-    volume: 1,
-    queue: [],
-    currentIndex: -1,
-    repeatMode: 'off',
-    shuffle: false
-  };
-
-  private playerState = new BehaviorSubject<PlayerState>(this.initialState);
+  private playerState = new BehaviorSubject<PlayerState>(INITIAL_PLAYER_STATE);
   public playerState$ = this.playerState.asObservable();
 
   constructor() {
@@ -42,11 +53,11 @@ export class AudioPlayerService {
   }
 
   private loadPlayerState(): void {
-    const savedState = localStorage.getItem('playerState');
+    const savedState = localStorage.getItem(STORAGE_KEY);
     if (savedState) {
       try {
         const state = JSON.parse(savedState);
-        this.playerState.next({ ...this.initialState, ...state, isPlaying: false });
+        this.playerState.next({ ...INITIAL_PLAYER_STATE, ...state, isPlaying: false });
       } catch (error) {
         console.error('Error loading player state:', error);
       }
@@ -60,14 +71,13 @@ export class AudioPlayerService {
       repeatMode: currentState.repeatMode,
       shuffle: currentState.shuffle
     };
-    localStorage.setItem('playerState', JSON.stringify(stateToSave));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
   }
 
   private updateState(updates: Partial<PlayerState>): void {
     const currentState = this.playerState.value;
     const newState = { ...currentState, ...updates };
     this.playerState.next(newState);
-    this.savePlayerState();
   }
 
   playSong(song: Song, queue: Song[] = [], index: number = 0): void {
@@ -79,7 +89,9 @@ export class AudioPlayerService {
       currentIndex: index
     });
 
-    this.howl = new Howl({
+    this.history.add(song);
+
+    this.howl = this.createHowl({
       src: [song.audioUrl],
       html5: true,
       volume: this.playerState.value.volume,
@@ -97,11 +109,11 @@ export class AudioPlayerService {
       onend: () => {
         this.handleSongEnd();
       },
-      onloaderror: (id: number, error: any) => {
+      onloaderror: (_id: number, error: unknown) => {
         console.error('Audio load error:', error);
         this.updateState({ isPlaying: false });
       },
-      onplayerror: (id: number, error: any) => {
+      onplayerror: (_id: number, error: unknown) => {
         console.error('Audio play error:', error);
         this.updateState({ isPlaying: false });
       }
@@ -141,19 +153,11 @@ export class AudioPlayerService {
   }
 
   nextSong(): void {
-    const state = this.playerState.value;
-    if (state.queue.length === 0) return;
+    const { queue } = this.playerState.value;
+    const nextIndex = this.getNextIndex();
 
-    let nextIndex = state.currentIndex + 1;
-    
-    if (state.shuffle) {
-      nextIndex = Math.floor(Math.random() * state.queue.length);
-    } else if (nextIndex >= state.queue.length) {
-      nextIndex = state.repeatMode === 'all' ? 0 : state.currentIndex;
-    }
-
-    if (nextIndex !== state.currentIndex && nextIndex < state.queue.length) {
-      this.playSong(state.queue[nextIndex], state.queue, nextIndex);
+    if (nextIndex !== null) {
+      this.playSong(queue[nextIndex], queue, nextIndex);
     }
   }
 
@@ -175,6 +179,7 @@ export class AudioPlayerService {
   setVolume(volume: number): void {
     const clampedVolume = Math.max(0, Math.min(1, volume));
     this.updateState({ volume: clampedVolume });
+    this.savePlayerState();
     
     if (this.howl) {
       this.howl.volume(clampedVolume);
@@ -190,10 +195,12 @@ export class AudioPlayerService {
 
   setRepeatMode(mode: 'off' | 'one' | 'all'): void {
     this.updateState({ repeatMode: mode });
+    this.savePlayerState();
   }
 
   toggleShuffle(): void {
     this.updateState({ shuffle: !this.playerState.value.shuffle });
+    this.savePlayerState();
   }
 
   addToQueue(songs: Song[]): void {
@@ -220,29 +227,44 @@ export class AudioPlayerService {
   }
 
   private handleSongEnd(): void {
-    const state = this.playerState.value;
-    
-    if (state.repeatMode === 'one') {
+    if (this.playerState.value.repeatMode === 'one') {
       this.seek(0);
       this.play();
-    } else {
+    } else if (this.getNextIndex() !== null) {
       this.nextSong();
+    } else {
+      // Fin de la file : on garde le titre affiché, prêt à être relancé.
+      this.stopProgressTracking();
+      this.updateState({ isPlaying: false, currentTime: 0 });
     }
   }
 
+  /** Position du prochain titre, ou null quand la file est terminée. */
+  private getNextIndex(): number | null {
+    const { queue, currentIndex, repeatMode, shuffle } = this.playerState.value;
+    if (queue.length === 0) return null;
+
+    if (shuffle && queue.length > 1) {
+      // On tire parmi les autres titres, pour ne pas rejouer le même.
+      const offset = 1 + Math.floor(Math.random() * (queue.length - 1));
+      return currentIndex < 0 ? offset : (currentIndex + offset) % queue.length;
+    }
+
+    if (currentIndex + 1 < queue.length) return currentIndex + 1;
+    return repeatMode === 'all' ? 0 : null;
+  }
+
   private startProgressTracking(): void {
+    this.stopProgressTracking();
     this.progressInterval = setInterval(() => {
       if (this.howl && this.playerState.value.isPlaying) {
-        this.updateState({ currentTime: this.howl.seek() as number });
+        this.updateState({ currentTime: this.howl.seek() });
       }
     }, 1000);
   }
 
   private stopProgressTracking(): void {
-    if (this.progressInterval) {
-      clearInterval(this.progressInterval);
-      this.progressInterval = null;
-    }
+    clearInterval(this.progressInterval);
   }
 
   getCurrentState(): PlayerState {

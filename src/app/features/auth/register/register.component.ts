@@ -1,20 +1,22 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
-import { AuthService } from '../../../core/services/auth.service';
-import { RegisterRequest } from '../../../shared/models/user.model';
+import { Component, inject } from "@angular/core";
+
+import { FormsModule } from "@angular/forms";
+import { Router, RouterModule } from "@angular/router";
+import { AuthService } from "../../../core/services/auth.service";
+import { RegisterRequest } from "../../../shared/models/user.model";
 
 @Component({
-  selector: 'app-register',
+  selector: "app-register",
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [FormsModule, RouterModule],
   template: `
     <div class="auth-container">
       <div class="auth-card">
         <div class="auth-header">
           <h1 class="auth-title">S'inscrire</h1>
-          <p class="auth-subtitle">Créez votre compte pour découvrir la musique</p>
+          <p class="auth-subtitle">
+            Créez votre compte pour découvrir la musique
+          </p>
         </div>
 
         <form class="auth-form" (ngSubmit)="onSubmit()" #registerForm="ngForm">
@@ -29,7 +31,7 @@ import { RegisterRequest } from '../../../shared/models/user.model';
               required
               minlength="3"
               placeholder="Votre nom d'utilisateur"
-            >
+            />
           </div>
 
           <div class="form-group">
@@ -43,7 +45,7 @@ import { RegisterRequest } from '../../../shared/models/user.model';
               required
               email
               placeholder="votre@email.com"
-            >
+            />
           </div>
 
           <div class="form-group">
@@ -57,7 +59,7 @@ import { RegisterRequest } from '../../../shared/models/user.model';
               required
               minlength="6"
               placeholder="••••••••"
-            >
+            />
           </div>
 
           <div class="form-group">
@@ -80,14 +82,20 @@ import { RegisterRequest } from '../../../shared/models/user.model';
               class="btn btn-primary btn-full"
               [disabled]="!registerForm.valid || isLoading"
             >
-              <span *ngIf="!isLoading">Créer mon compte</span>
-              <span *ngIf="isLoading">Création...</span>
+              @if (!isLoading) {
+                <span>Créer mon compte</span>
+              }
+              @if (isLoading) {
+                <span>Création...</span>
+              }
             </button>
           </div>
 
-          <div class="error-message" *ngIf="errorMessage">
-            {{ errorMessage }}
-          </div>
+          @if (errorMessage) {
+            <div class="error-message">
+              {{ errorMessage }}
+            </div>
+          }
         </form>
 
         <div class="auth-footer">
@@ -99,41 +107,37 @@ import { RegisterRequest } from '../../../shared/models/user.model';
       </div>
     </div>
   `,
-  styleUrls: ['./register.component.scss']
+  styleUrls: ["./register.component.scss"],
 })
 export class RegisterComponent {
+  private authService = inject(AuthService);
+  private router = inject(Router);
+
   userData: RegisterRequest = {
-    username: '',
-    email: '',
-    password: '',
-    role: 'user'
+    username: "",
+    email: "",
+    password: "",
+    role: "user",
   };
 
   isLoading = false;
-  errorMessage = '';
-
-  constructor(
-    private authService: AuthService,
-    private router: Router
-  ) {}
+  errorMessage = "";
 
   onSubmit(): void {
     if (this.isLoading) return;
 
     this.isLoading = true;
-    this.errorMessage = '';
+    this.errorMessage = "";
 
     this.authService.register(this.userData).subscribe({
       next: () => {
-        this.router.navigate(['/home']);
+        this.router.navigate(["/home"]);
       },
       error: (error) => {
-        this.errorMessage = error.error?.message || 'Erreur lors de la création du compte';
+        this.errorMessage =
+          error.error?.message || "Erreur lors de la création du compte";
         this.isLoading = false;
       },
-      complete: () => {
-        this.isLoading = false;
-      }
     });
   }
 }

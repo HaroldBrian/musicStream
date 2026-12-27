@@ -1,14 +1,15 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
-import { PlaylistService } from '../../../core/services/playlist.service';
-import { AudioPlayerService } from '../../../core/services/audio-player.service';
-import { Playlist } from '../../../shared/models/playlist.model';
+import { Component, OnInit, inject } from "@angular/core";
+
+import { RouterModule } from "@angular/router";
+import { PlaylistService } from "../../../core/services/playlist.service";
+import { AudioPlayerService } from "../../../core/services/audio-player.service";
+import { DurationPipe } from "../../../shared/pipes/duration.pipe";
+import { Playlist } from "../../../shared/models/playlist.model";
 
 @Component({
-  selector: 'app-playlist-list',
+  selector: "app-playlist-list",
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [DurationPipe, RouterModule],
   template: `
     <div class="playlist-list-container">
       <div class="page-header">
@@ -20,21 +21,21 @@ import { Playlist } from '../../../shared/models/playlist.model';
       </div>
 
       <div class="playlists-tabs">
-        <button 
+        <button
           class="tab-btn"
           [class.active]="activeTab === 'my'"
           (click)="setActiveTab('my')"
         >
           Mes playlists ({{ myPlaylists.length }})
         </button>
-        <button 
+        <button
           class="tab-btn"
           [class.active]="activeTab === 'public'"
           (click)="setActiveTab('public')"
         >
           Playlists publiques ({{ publicPlaylists.length }})
         </button>
-        <button 
+        <button
           class="tab-btn"
           [class.active]="activeTab === 'followed'"
           (click)="setActiveTab('followed')"
@@ -44,172 +45,193 @@ import { Playlist } from '../../../shared/models/playlist.model';
       </div>
 
       <!-- Mes playlists -->
-      <div class="tab-content" *ngIf="activeTab === 'my'">
-        <div class="playlists-grid" *ngIf="myPlaylists.length > 0; else noMyPlaylists">
-          <div 
-            *ngFor="let playlist of myPlaylists"
-            class="playlist-card"
-            [routerLink]="['/playlists', playlist._id]"
-          >
-            <div class="playlist-cover">
-              <img 
-                *ngIf="playlist.coverUrl; else defaultCover" 
-                [src]="playlist.coverUrl" 
-                [alt]="playlist.name"
-                class="cover-image"
-              >
-              <ng-template #defaultCover>
-                <div class="default-cover">♪</div>
-              </ng-template>
-              
-              <div class="playlist-overlay">
-                <button class="play-btn" (click)="playPlaylist(playlist, $event)">
-                  ▶️
-                </button>
-              </div>
+      @if (activeTab === "my") {
+        <div class="tab-content">
+          @if (myPlaylists.length > 0) {
+            <div class="playlists-grid">
+              @for (playlist of myPlaylists; track playlist._id) {
+                <div
+                  class="playlist-card"
+                  [routerLink]="['/playlists', playlist._id]"
+                >
+                  <div class="playlist-cover">
+                    @if (playlist.coverUrl) {
+                      <img
+                        [src]="playlist.coverUrl"
+                        [alt]="playlist.name"
+                        class="cover-image"
+                      />
+                    } @else {
+                      <div class="default-cover">♪</div>
+                    }
+                    <div class="playlist-overlay">
+                      <button
+                        class="play-btn"
+                        (click)="playPlaylist(playlist, $event)"
+                      >
+                        ▶️
+                      </button>
+                    </div>
+                  </div>
+                  <div class="playlist-info">
+                    <h3 class="playlist-name">{{ playlist.name }}</h3>
+                    @if (playlist.description) {
+                      <p class="playlist-description">
+                        {{ playlist.description }}
+                      </p>
+                    }
+                    <p class="playlist-meta">
+                      {{ playlist.songs.length }} titre(s) •
+                      {{ playlist.totalDuration | duration: "long" }}
+                      @if (playlist.isPublic) {
+                        <span class="public-badge">Public</span>
+                      }
+                    </p>
+                  </div>
+                </div>
+              }
             </div>
-            
-            <div class="playlist-info">
-              <h3 class="playlist-name">{{ playlist.name }}</h3>
-              <p class="playlist-description" *ngIf="playlist.description">
-                {{ playlist.description }}
-              </p>
-              <p class="playlist-meta">
-                {{ playlist.songs.length }} titre(s) • 
-                {{ formatDuration(playlist.totalDuration) }}
-                <span *ngIf="playlist.isPublic" class="public-badge">Public</span>
-              </p>
+          } @else {
+            <div class="empty-state">
+              <div class="empty-icon">📋</div>
+              <h3>Aucune playlist</h3>
+              <p>Créez votre première playlist pour organiser votre musique</p>
+              <button class="btn btn-primary" (click)="createPlaylist()">
+                Créer une playlist
+              </button>
             </div>
-          </div>
+          }
         </div>
-
-        <ng-template #noMyPlaylists>
-          <div class="empty-state">
-            <div class="empty-icon">📋</div>
-            <h3>Aucune playlist</h3>
-            <p>Créez votre première playlist pour organiser votre musique</p>
-            <button class="btn btn-primary" (click)="createPlaylist()">
-              Créer une playlist
-            </button>
-          </div>
-        </ng-template>
-      </div>
+      }
 
       <!-- Playlists publiques -->
-      <div class="tab-content" *ngIf="activeTab === 'public'">
-        <div class="playlists-grid" *ngIf="publicPlaylists.length > 0; else noPublicPlaylists">
-          <div 
-            *ngFor="let playlist of publicPlaylists"
-            class="playlist-card"
-            [routerLink]="['/playlists', playlist._id]"
-          >
-            <div class="playlist-cover">
-              <img 
-                *ngIf="playlist.coverUrl; else defaultCover2" 
-                [src]="playlist.coverUrl" 
-                [alt]="playlist.name"
-                class="cover-image"
-              >
-              <ng-template #defaultCover2>
-                <div class="default-cover">♪</div>
-              </ng-template>
-              
-              <div class="playlist-overlay">
-                <button class="play-btn" (click)="playPlaylist(playlist, $event)">
-                  ▶️
-                </button>
-              </div>
+      @if (activeTab === "public") {
+        <div class="tab-content">
+          @if (publicPlaylists.length > 0) {
+            <div class="playlists-grid">
+              @for (playlist of publicPlaylists; track playlist._id) {
+                <div
+                  class="playlist-card"
+                  [routerLink]="['/playlists', playlist._id]"
+                >
+                  <div class="playlist-cover">
+                    @if (playlist.coverUrl) {
+                      <img
+                        [src]="playlist.coverUrl"
+                        [alt]="playlist.name"
+                        class="cover-image"
+                      />
+                    } @else {
+                      <div class="default-cover">♪</div>
+                    }
+                    <div class="playlist-overlay">
+                      <button
+                        class="play-btn"
+                        (click)="playPlaylist(playlist, $event)"
+                      >
+                        ▶️
+                      </button>
+                    </div>
+                  </div>
+                  <div class="playlist-info">
+                    <h3 class="playlist-name">{{ playlist.name }}</h3>
+                    @if (playlist.description) {
+                      <p class="playlist-description">
+                        {{ playlist.description }}
+                      </p>
+                    }
+                    <p class="playlist-meta">
+                      {{ playlist.songs.length }} titre(s) •
+                      {{ playlist.totalDuration | duration: "long" }} •
+                      <span class="public-badge">Public</span>
+                    </p>
+                  </div>
+                </div>
+              }
             </div>
-            
-            <div class="playlist-info">
-              <h3 class="playlist-name">{{ playlist.name }}</h3>
-              <p class="playlist-description" *ngIf="playlist.description">
-                {{ playlist.description }}
-              </p>
-              <p class="playlist-meta">
-                {{ playlist.songs.length }} titre(s) • 
-                {{ formatDuration(playlist.totalDuration) }} •
-                <span class="public-badge">Public</span>
-              </p>
+          } @else {
+            <div class="empty-state">
+              <div class="empty-icon">🌍</div>
+              <h3>Aucune playlist publique</h3>
+              <p>Aucune playlist publique n'est disponible pour le moment</p>
             </div>
-          </div>
+          }
         </div>
-
-        <ng-template #noPublicPlaylists>
-          <div class="empty-state">
-            <div class="empty-icon">🌍</div>
-            <h3>Aucune playlist publique</h3>
-            <p>Aucune playlist publique n'est disponible pour le moment</p>
-          </div>
-        </ng-template>
-      </div>
+      }
 
       <!-- Playlists suivies -->
-      <div class="tab-content" *ngIf="activeTab === 'followed'">
-        <div class="playlists-grid" *ngIf="followedPlaylists.length > 0; else noFollowedPlaylists">
-          <div 
-            *ngFor="let playlist of followedPlaylists"
-            class="playlist-card"
-            [routerLink]="['/playlists', playlist._id]"
-          >
-            <div class="playlist-cover">
-              <img 
-                *ngIf="playlist.coverUrl; else defaultCover3" 
-                [src]="playlist.coverUrl" 
-                [alt]="playlist.name"
-                class="cover-image"
-              >
-              <ng-template #defaultCover3>
-                <div class="default-cover">♪</div>
-              </ng-template>
-              
-              <div class="playlist-overlay">
-                <button class="play-btn" (click)="playPlaylist(playlist, $event)">
-                  ▶️
-                </button>
-              </div>
+      @if (activeTab === "followed") {
+        <div class="tab-content">
+          @if (followedPlaylists.length > 0) {
+            <div class="playlists-grid">
+              @for (playlist of followedPlaylists; track playlist._id) {
+                <div
+                  class="playlist-card"
+                  [routerLink]="['/playlists', playlist._id]"
+                >
+                  <div class="playlist-cover">
+                    @if (playlist.coverUrl) {
+                      <img
+                        [src]="playlist.coverUrl"
+                        [alt]="playlist.name"
+                        class="cover-image"
+                      />
+                    } @else {
+                      <div class="default-cover">♪</div>
+                    }
+                    <div class="playlist-overlay">
+                      <button
+                        class="play-btn"
+                        (click)="playPlaylist(playlist, $event)"
+                      >
+                        ▶️
+                      </button>
+                    </div>
+                  </div>
+                  <div class="playlist-info">
+                    <h3 class="playlist-name">{{ playlist.name }}</h3>
+                    @if (playlist.description) {
+                      <p class="playlist-description">
+                        {{ playlist.description }}
+                      </p>
+                    }
+                    <p class="playlist-meta">
+                      {{ playlist.songs.length }} titre(s) •
+                      {{ playlist.totalDuration | duration: "long" }} •
+                      <span class="public-badge">Suivi</span>
+                    </p>
+                  </div>
+                </div>
+              }
             </div>
-            
-            <div class="playlist-info">
-              <h3 class="playlist-name">{{ playlist.name }}</h3>
-              <p class="playlist-description" *ngIf="playlist.description">
-                {{ playlist.description }}
+          } @else {
+            <div class="empty-state">
+              <div class="empty-icon">👥</div>
+              <h3>Aucune playlist suivie</h3>
+              <p>
+                Découvrez et suivez des playlists créées par d'autres
+                utilisateurs
               </p>
-              <p class="playlist-meta">
-                {{ playlist.songs.length }} titre(s) • 
-                {{ formatDuration(playlist.totalDuration) }} •
-                <span class="public-badge">Suivi</span>
-              </p>
+              <button class="btn btn-primary" (click)="setActiveTab('public')">
+                Explorer les playlists
+              </button>
             </div>
-          </div>
+          }
         </div>
-
-        <ng-template #noFollowedPlaylists>
-          <div class="empty-state">
-            <div class="empty-icon">👥</div>
-            <h3>Aucune playlist suivie</h3>
-            <p>Découvrez et suivez des playlists créées par d'autres utilisateurs</p>
-            <button class="btn btn-primary" (click)="setActiveTab('public')">
-              Explorer les playlists
-            </button>
-          </div>
-        </ng-template>
-      </div>
+      }
     </div>
   `,
-  styleUrls: ['./playlist-list.component.scss']
+  styleUrls: ["./playlist-list.component.scss"],
 })
 export class PlaylistListComponent implements OnInit {
-  activeTab = 'my';
+  private playlistService = inject(PlaylistService);
+  private audioPlayerService = inject(AudioPlayerService);
+
+  activeTab = "my";
   myPlaylists: Playlist[] = [];
   publicPlaylists: Playlist[] = [];
   followedPlaylists: Playlist[] = [];
   isLoading = false;
-
-  constructor(
-    private playlistService: PlaylistService,
-    private audioPlayerService: AudioPlayerService
-  ) {}
 
   ngOnInit(): void {
     this.loadAllPlaylists();
@@ -227,8 +249,8 @@ export class PlaylistListComponent implements OnInit {
         this.myPlaylists = playlists;
       },
       error: (error) => {
-        console.error('Error loading my playlists:', error);
-      }
+        console.error("Error loading my playlists:", error);
+      },
     });
   }
 
@@ -238,8 +260,8 @@ export class PlaylistListComponent implements OnInit {
         this.publicPlaylists = playlists;
       },
       error: (error) => {
-        console.error('Error loading public playlists:', error);
-      }
+        console.error("Error loading public playlists:", error);
+      },
     });
   }
 
@@ -249,8 +271,8 @@ export class PlaylistListComponent implements OnInit {
         this.followedPlaylists = playlists;
       },
       error: (error) => {
-        console.error('Error loading followed playlists:', error);
-      }
+        console.error("Error loading followed playlists:", error);
+      },
     });
   }
 
@@ -261,8 +283,8 @@ export class PlaylistListComponent implements OnInit {
   createPlaylist(): void {
     const playlistData = {
       name: `Ma playlist #${this.myPlaylists.length + 1}`,
-      description: 'Nouvelle playlist',
-      isPublic: false
+      description: "Nouvelle playlist",
+      isPublic: false,
     };
 
     this.playlistService.createPlaylist(playlistData).subscribe({
@@ -270,27 +292,17 @@ export class PlaylistListComponent implements OnInit {
         this.myPlaylists.unshift(playlist);
       },
       error: (error) => {
-        console.error('Error creating playlist:', error);
-      }
+        console.error("Error creating playlist:", error);
+      },
     });
   }
 
   playPlaylist(playlist: Playlist, event: Event): void {
     event.preventDefault();
     event.stopPropagation();
-    
+
     if (playlist.songs.length > 0) {
       this.audioPlayerService.playSong(playlist.songs[0], playlist.songs, 0);
     }
-  }
-
-  formatDuration(seconds: number): string {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    
-    if (hours > 0) {
-      return `${hours}h ${minutes}min`;
-    }
-    return `${minutes}min`;
   }
 }

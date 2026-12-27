@@ -1,64 +1,50 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, tap } from 'rxjs';
 import { User, AuthRequest, RegisterRequest, AuthResponse } from '../../shared/models/user.model';
 import { environment } from '../../../environments/environment';
 
+const TOKEN_KEY = 'token';
+const USER_KEY = 'user';
+
 @Injectable({
   providedIn: 'root'
 })
 export class AuthService {
-  private apiUrl = environment.apiUrl + '/auth';
-  private currentUserSubject = new BehaviorSubject<User | null>(null);
-  public currentUser$ = this.currentUserSubject.asObservable();
+  private http = inject(HttpClient);
 
-  constructor(private http: HttpClient) {
+  private readonly apiUrl = `${environment.apiUrl}/auth`;
+  private readonly currentUserSubject = new BehaviorSubject<User | null>(null);
+  readonly currentUser$ = this.currentUserSubject.asObservable();
+
+  constructor() {
     this.loadUserFromStorage();
   }
 
-  private loadUserFromStorage(): void {
-    const token = localStorage.getItem('token');
-    const user = localStorage.getItem('user');
-    
-    if (token && user) {
-      try {
-        this.currentUserSubject.next(JSON.parse(user));
-      } catch (error) {
-        this.logout();
-      }
-    }
-  }
-
   login(credentials: AuthRequest): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>(`${this.apiUrl}/login`, credentials)
-      .pipe(
-        tap(response => {
-          localStorage.setItem('token', response.token);
-          localStorage.setItem('user', JSON.stringify(response.user));
-          this.currentUserSubject.next(response.user);
-        })
-      );
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/login`, credentials)
+      .pipe(tap(response => this.openSession(response)));
   }
 
   register(userData: RegisterRequest): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>(`${this.apiUrl}/register`, userData)
-      .pipe(
-        tap(response => {
-          localStorage.setItem('token', response.token);
-          localStorage.setItem('user', JSON.stringify(response.user));
-          this.currentUserSubject.next(response.user);
-        })
-      );
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/register`, userData)
+      .pipe(tap(response => this.openSession(response)));
   }
 
   logout(): void {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
     this.currentUserSubject.next(null);
   }
 
   getToken(): string | null {
-    return localStorage.getItem('token');
+    return localStorage.getItem(TOKEN_KEY);
+  }
+
+  getCurrentUser(): User | null {
+    return this.currentUserSubject.value;
   }
 
   isAuthenticated(): boolean {
@@ -66,16 +52,35 @@ export class AuthService {
     return !!token && !this.isTokenExpired(token);
   }
 
-  private isTokenExpired(token: string): boolean {
+  private openSession({ token, user }: AuthResponse): void {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    this.currentUserSubject.next(user);
+  }
+
+  private loadUserFromStorage(): void {
+    const user = localStorage.getItem(USER_KEY);
+
+    if (!user || !this.isAuthenticated()) {
+      this.logout();
+      return;
+    }
+
     try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return Date.now() >= payload.exp * 1000;
+      this.currentUserSubject.next(JSON.parse(user));
     } catch {
-      return true;
+      this.logout();
     }
   }
 
-  getCurrentUser(): User | null {
-    return this.currentUserSubject.value;
+  private isTokenExpired(token: string): boolean {
+    try {
+      // Un JWT est encodé en base64url, qu'atob() ne sait pas lire directement.
+      const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const { exp } = JSON.parse(atob(payload));
+      return typeof exp !== 'number' || Date.now() >= exp * 1000;
+    } catch {
+      return true;
+    }
   }
 }

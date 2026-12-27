@@ -1,5 +1,6 @@
-import { Component, OnInit } from "@angular/core";
-import { CommonModule } from "@angular/common";
+import { Component, DestroyRef, OnInit, inject } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+
 import { RouterModule, Router } from "@angular/router";
 import { AuthService } from "../../../core/services/auth.service";
 import { User } from "../../models/user.model";
@@ -7,7 +8,7 @@ import { User } from "../../models/user.model";
 @Component({
   selector: "app-navbar",
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [RouterModule],
   template: `
     <nav class="navbar">
       <div class="navbar-content">
@@ -34,31 +35,29 @@ import { User } from "../../models/user.model";
         </div>
 
         <div class="navbar-right">
-          <div class="nav-actions" *ngIf="currentUser; else authButtons">
-            <button class="notification-btn"></button>
-
-            <div class="user-menu">
-              <button class="user-profile" (click)="toggleUserMenu()">
-                <div class="avatar">
-                  {{ currentUser.username.charAt(0).toUpperCase() }}
-                </div>
-                <span class="username">{{ currentUser.username }}</span>
-              </button>
-
-              <div class="dropdown-menu" [class.show]="showUserMenu">
-                <a routerLink="/profile" class="dropdown-item"> Profil </a>
-                <a routerLink="/library" class="dropdown-item">
-                  Ma bibliothèque
-                </a>
-                <div class="dropdown-divider"></div>
-                <button class="dropdown-item" (click)="logout()">
-                  Déconnexion
+          @if (currentUser) {
+            <div class="nav-actions">
+              <button class="notification-btn"></button>
+              <div class="user-menu">
+                <button class="user-profile" (click)="toggleUserMenu()">
+                  <div class="avatar">
+                    {{ currentUser.username.charAt(0).toUpperCase() }}
+                  </div>
+                  <span class="username">{{ currentUser.username }}</span>
                 </button>
+                <div class="dropdown-menu" [class.show]="showUserMenu">
+                  <a routerLink="/profile" class="dropdown-item"> Profil </a>
+                  <a routerLink="/library" class="dropdown-item">
+                    Ma bibliothèque
+                  </a>
+                  <div class="dropdown-divider"></div>
+                  <button class="dropdown-item" (click)="logout()">
+                    Déconnexion
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-
-          <ng-template #authButtons>
+          } @else {
             <div class="auth-buttons">
               <button routerLink="/auth/login" class="btn btn-ghost">
                 Connexion
@@ -67,7 +66,7 @@ import { User } from "../../models/user.model";
                 S'inscrire
               </button>
             </div>
-          </ng-template>
+          }
         </div>
       </div>
     </nav>
@@ -75,13 +74,17 @@ import { User } from "../../models/user.model";
   styleUrls: ["./navbar.component.scss"],
 })
 export class NavbarComponent implements OnInit {
+  private authService = inject(AuthService);
+  private destroyRef = inject(DestroyRef);
+  private router = inject(Router);
+
   currentUser: User | null = null;
   showUserMenu = false;
 
-  constructor(private authService: AuthService, private router: Router) {}
-
   ngOnInit(): void {
-    this.authService.currentUser$.subscribe((user) => {
+    this.authService.currentUser$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((user) => {
       this.currentUser = user;
     });
   }

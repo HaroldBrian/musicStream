@@ -1,20 +1,22 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
-import { AuthService } from '../../../core/services/auth.service';
-import { AuthRequest } from '../../../shared/models/user.model';
+import { Component, inject } from "@angular/core";
+
+import { FormsModule } from "@angular/forms";
+import { ActivatedRoute, Router, RouterModule } from "@angular/router";
+import { AuthService } from "../../../core/services/auth.service";
+import { AuthRequest } from "../../../shared/models/user.model";
 
 @Component({
-  selector: 'app-login',
+  selector: "app-login",
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [FormsModule, RouterModule],
   template: `
     <div class="auth-container">
       <div class="auth-card">
         <div class="auth-header">
           <h1 class="auth-title">Se connecter</h1>
-          <p class="auth-subtitle">Connectez-vous pour accéder à votre musique</p>
+          <p class="auth-subtitle">
+            Connectez-vous pour accéder à votre musique
+          </p>
         </div>
 
         <form class="auth-form" (ngSubmit)="onSubmit()" #loginForm="ngForm">
@@ -29,7 +31,7 @@ import { AuthRequest } from '../../../shared/models/user.model';
               required
               email
               placeholder="votre@email.com"
-            >
+            />
           </div>
 
           <div class="form-group">
@@ -43,7 +45,7 @@ import { AuthRequest } from '../../../shared/models/user.model';
               required
               minlength="6"
               placeholder="••••••••"
-            >
+            />
           </div>
 
           <div class="form-actions">
@@ -52,14 +54,20 @@ import { AuthRequest } from '../../../shared/models/user.model';
               class="btn btn-primary btn-full"
               [disabled]="!loginForm.valid || isLoading"
             >
-              <span *ngIf="!isLoading">Se connecter</span>
-              <span *ngIf="isLoading">Connexion...</span>
+              @if (!isLoading) {
+                <span>Se connecter</span>
+              }
+              @if (isLoading) {
+                <span>Connexion...</span>
+              }
             </button>
           </div>
 
-          <div class="error-message" *ngIf="errorMessage">
-            {{ errorMessage }}
-          </div>
+          @if (errorMessage) {
+            <div class="error-message">
+              {{ errorMessage }}
+            </div>
+          }
         </form>
 
         <div class="auth-footer">
@@ -71,39 +79,37 @@ import { AuthRequest } from '../../../shared/models/user.model';
       </div>
     </div>
   `,
-  styleUrls: ['./login.component.scss']
+  styleUrls: ["./login.component.scss"],
 })
 export class LoginComponent {
+  private authService = inject(AuthService);
+  private router = inject(Router);
+
+  private readonly returnUrl =
+    inject(ActivatedRoute).snapshot.queryParamMap.get("returnUrl") ?? "/home";
+
   credentials: AuthRequest = {
-    email: '',
-    password: ''
+    email: "",
+    password: "",
   };
 
   isLoading = false;
-  errorMessage = '';
-
-  constructor(
-    private authService: AuthService,
-    private router: Router
-  ) {}
+  errorMessage = "";
 
   onSubmit(): void {
     if (this.isLoading) return;
 
     this.isLoading = true;
-    this.errorMessage = '';
+    this.errorMessage = "";
 
     this.authService.login(this.credentials).subscribe({
       next: () => {
-        this.router.navigate(['/home']);
+        this.router.navigateByUrl(this.returnUrl);
       },
       error: (error) => {
-        this.errorMessage = error.error?.message || 'Erreur de connexion';
+        this.errorMessage = error.error?.message || "Erreur de connexion";
         this.isLoading = false;
       },
-      complete: () => {
-        this.isLoading = false;
-      }
     });
   }
 }
